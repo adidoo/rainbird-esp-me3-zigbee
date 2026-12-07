@@ -1,0 +1,114 @@
+# Rain Bird ESP-ME3: Zigbee module (ESP32-H2-Zero on the V2.1 carrier board), in place of the LNK2 WiFi module.
+# Zigbee only (no WiFi): pair it with Zigbee2MQTT and install the converter z2m/rainbird_me3.mjs.
+
+esphome:
+  name: rainbird-me3-zigbee
+  friendly_name: Rain Bird ESP-ME3
+  on_boot:
+    priority: 800
+    then:
+      - lambda: 'id(rainbird).set_gpio_pins(0, 1);'
+
+esp32:
+  variant: esp32h2
+  board: esp32-h2-devkitm-1
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+external_components:
+  - source:
+      type: local
+      path: components
+  - source:
+      type: local
+      path: ../../rainbird/esphome/components   # rainbird_me3 component of the WiFi version
+    components: [rainbird_me3]
+
+zigbee:
+  id: zb
+  router: true
+  model: rainbird-me3-zigbee
+
+uart:
+  id: uart_rainbird
+  tx_pin: GPIO0    # → 220 Ω → cathode of the transmit opto (LED on = low level)
+  rx_pin:          # ← emitter of the receive opto
+    number: GPIO1
+  baud_rate: 9600
+  rx_buffer_size: 1024
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: Status LED
+    internal: true
+    pin: GPIO8
+    num_leds: 1
+    chipset: WS2812
+    channel_colors: RGB
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+rainbird_me3:
+  id: rainbird
+  uart_id: uart_rainbird
+  update_interval: 15s
+  model:
+    internal: true
+    name: model
+    on_value:
+      - lambda: 'id(rbz).publish_str(0x0004, x);'
+  controller_time:
+    internal: true
+    name: controller_time
+    on_value:
+      - lambda: 'id(rbz).publish_str(0x0005, x);'
+  controller_date:
+    internal: true
+    name: controller_date
+    on_value:
+      - lambda: 'id(rbz).publish_str(0x0006, x);'
+  active_zones:
+    internal: true
+    name: active_zones
+    on_value:
+      - lambda: 'id(rbz).publish_str(0x0007, x);'
+  active_zone:
+    internal: true
+    name: active_zone
+    on_value:
+      - lambda: 'id(rbz).publish_u8(0x0008, (int) x);'
+  rain_delay:
+    internal: true
+    name: rain_delay
+    on_value:
+      - lambda: 'id(rbz).publish_u16(0x0009, (int) x);'
+  irrigation_state:
+    internal: true
+    name: irrigation_state
+    on_value:
+      - lambda: 'id(rbz).publish_u8(0x000A, (int) x);'
+  rain_sensor:
+    internal: true
+    name: rain_sensor
+    on_state:
+      - lambda: 'id(rbz).publish_bool(0x0003, x);'
+  link:
+    internal: true
+    name: link
+    on_state:
+      - lambda: 'id(rbz).publish_bool(0x0000, x);'
+
+rainbird_zigbee:
+  id: rbz
+  zigbee_id: zb
+  rainbird_id: rainbird
+  status_led: status_led
