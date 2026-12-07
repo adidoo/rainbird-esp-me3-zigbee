@@ -84,7 +84,8 @@ There is **no OTA update over Zigbee**: updates are flashed over USB. At boot th
 | `program_a` … `program_d`, `program_a_data` … | `programme_a` …, `programme_a_donnees` … | sensor (summary, raw data) |
 | `stop_irrigation`, `next_zone`, `test_all_zones`, `set_clock`, `reload_configuration`, `restart`, `run_program_a` … `_d` | `arreter_l_arrosage`, `zone_suivante`, `tester_toutes_les_zones`, `mettre_a_l_heure`, `relire_la_configuration`, `redemarrer`, `lancer_le_programme_a` … | button |
 
-`set_clock` sends the local time of Zigbee2MQTT. Program write (one MQTT message, same fields as the ESPHome action
+`set_clock` sends the local time of the machine running Zigbee2MQTT: check its time zone (in Docker, set the `TZ`
+environment variable, e.g. `TZ=Europe/Paris`, otherwise the controller is set to UTC). Program write (one MQTT message, same fields as the ESPHome action
 `programme_ecrire`; English names `program`, `frequency`, `interval`, `remaining`, `days`, `starts`, `durations`,
 `adjustment` also accepted):
 

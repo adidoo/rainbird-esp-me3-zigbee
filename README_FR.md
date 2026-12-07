@@ -85,7 +85,8 @@ external_components:
 | `program_a` … `program_d`, `program_a_data` … | `programme_a` …, `programme_a_donnees` … | capteur (résumé, données brutes) |
 | `stop_irrigation`, `next_zone`, `test_all_zones`, `set_clock`, `reload_configuration`, `restart`, `run_program_a` … `_d` | `arreter_l_arrosage`, `zone_suivante`, `tester_toutes_les_zones`, `mettre_a_l_heure`, `relire_la_configuration`, `redemarrer`, `lancer_le_programme_a` … | bouton |
 
-`mettre_a_l_heure` envoie l'heure locale de Zigbee2MQTT. Écriture d'un programme (un seul message MQTT, mêmes champs
+`mettre_a_l_heure` envoie l'heure locale de la machine où tourne Zigbee2MQTT : vérifier son fuseau horaire (en Docker,
+régler la variable d'environnement `TZ`, par ex. `TZ=Europe/Paris`, sinon le programmateur est mis à l'heure UTC). Écriture d'un programme (un seul message MQTT, mêmes champs
 que l'action ESPHome `programme_ecrire` ; les noms anglais `program`, `frequency`, `interval`, `remaining`, `days`,
 `starts`, `durations`, `adjustment` sont aussi acceptés) :
 

@@ -4,3 +4,5 @@ node_modules/
 .esphome/
 secrets.yaml
 *.log
+__pycache__/
+*.pyc
