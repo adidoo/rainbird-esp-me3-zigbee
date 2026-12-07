@@ -1,0 +1,7 @@
+{
+  "name": "rainbird-me3-z2m",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/" },
+  "devDependencies": { "zigbee-herdsman-converters": "26.125.0" }
+}
