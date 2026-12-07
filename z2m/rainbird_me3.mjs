@@ -307,15 +307,32 @@ const tzNumbers = {
     return { state: { [key]: n } };
   },
 };
-// Written in three parts; the header comes last and commits the write in the module
+// Written in three parts; the header comes last and commits the write in the module. One tag character, new for
+// each write, starts both duration parts and ends the header: the module commits only parts carrying the header's tag.
+// The writes of one device are chained, so two program writes sent at once are never interleaved.
+const TAGS = "0123456789abcdefghijklmnopqrstuvwxyz";
+let lastTag = 0;
+const chains = new Map();
 const tzWriteProgram = {
   key: bothNames(["write_program"]),
   convertSet: async (entity, key, value) => {
     const header = writeHeader(value);
     const durations = parseDurations(value.durations ?? value.durees);
-    await entity.write(CLUSTER, { write_hex1: durationsToHex(durations, 1) });
-    await entity.write(CLUSTER, { write_hex2: durationsToHex(durations, 12) });
-    await entity.write(CLUSTER, { write_header: header });
+    const id = entity.deviceIeeeAddress ?? entity;
+    const run = async () => {
+      lastTag = (lastTag + 1) % TAGS.length;
+      const tag = TAGS[lastTag];
+      await entity.write(CLUSTER, { write_hex1: tag + durationsToHex(durations, 1) });
+      await entity.write(CLUSTER, { write_hex2: tag + durationsToHex(durations, 12) });
+      await entity.write(CLUSTER, { write_header: `${header};t=${tag}` });
+    };
+    const next = (chains.get(id) ?? Promise.resolve()).catch(() => {}).then(run);
+    chains.set(id, next);
+    try {
+      await next;
+    } finally {
+      if (chains.get(id) === next) chains.delete(id);
+    }
   },
 };
 

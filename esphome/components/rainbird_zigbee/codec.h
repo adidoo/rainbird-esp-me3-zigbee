@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <string>
 
 namespace esphome::rainbird_zigbee::codec {
@@ -79,13 +80,31 @@ inline std::string durations_text(const uint32_t dur[MAX_ZONES]) {
   return out;
 }
 
+// Cut a ";"-separated list to at most `max` characters, only between entries (never in the middle of one)
+inline std::string cut_list(const std::string &text, size_t max) {
+  if (text.size() <= max)
+    return text;
+  size_t cut = text.rfind(';', max);
+  return cut == std::string::npos ? std::string() : text.substr(0, cut);
+}
+
+// Duration part of a program write: tag character + 44 hex digits; false if malformed
+inline bool split_tagged(const std::string &text, char &tag, std::string &hex) {
+  if (text.size() != 45)
+    return false;
+  tag = text[0];
+  hex = text.substr(1);
+  return true;
+}
+
 struct WriteHeader {
   int program, frequency, interval, remaining, adjustment;
+  char tag;            // ties the header to its two duration parts
   std::string days;    // 7 characters 0/1, Sunday first
   std::string starts;  // "06:00,18:30"
 };
 
-// "p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110" → WriteHeader; false if a field is missing or malformed
+// "p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110;t=k" → WriteHeader; false if a field is missing or malformed
 inline bool parse_write_header(const std::string &text, WriteHeader &h) {
   int found = 0;
   h = WriteHeader{};
@@ -133,11 +152,17 @@ inline bool parse_write_header(const std::string &text, WriteHeader &h) {
         found |= 64;
         break;
       }
+      case 't':
+        if (v.size() != 1)
+          return false;
+        h.tag = v[0];
+        found |= 128;
+        break;
       default:
         return false;
     }
   }
-  return found == 127;
+  return found == 255;
 }
 
 enum class CommandKind { INVALID, ZONE_ON, ZONE_OFF, STOP, NEXT, TEST, PROGRAM, TIME, RELOAD, RESTART };
@@ -179,6 +204,9 @@ inline bool parts_fresh(uint32_t now_ms, bool got1, uint32_t t1_ms, bool got2, u
   return got1 && got2 && now_ms - t1_ms <= 30000 && now_ms - t2_ms <= 30000;
 }
 
+// … and only if both carry the tag of the header (parts of another write are never mixed in)
+inline bool parts_match(char header_tag, char tag1, char tag2) { return tag1 == header_tag && tag2 == header_tag; }
+
 // Self-test, returns the number of failed checks; `total` receives the number of checks
 inline int self_test(int &total) {
   int failed = 0;
@@ -201,13 +229,15 @@ inline int self_test(int &total) {
   check(!hex_durations("0618", 1, dur));
   check(!hex_durations(std::string(43, '0') + "g", 1, dur));
   WriteHeader w;
-  check(parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110", w) && w.program == 0 && w.frequency == 0 &&
+  check(parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110;t=k", w) && w.tag == 'k' && w.program == 0 && w.frequency == 0 &&
         w.interval == 3 && w.remaining == 1 && w.adjustment == 100 && w.days == "1010101" &&
         w.starts == "06:00,18:30");
-  check(parse_write_header("p=3;f=4;i=30;r=30;a=200;d=7f;s=1439,1438,1437,1436,1435,1434", w) &&
+  check(parse_write_header("p=3;f=4;i=30;r=30;a=200;d=7f;s=1439,1438,1437,1436,1435,1434;t=z", w) &&
         w.days == "1111111" && w.starts == "23:59,23:58,23:57,23:56,23:55,23:54");
-  check(parse_write_header("p=1;f=0;i=1;r=0;a=100;d=00;s=", w) && w.starts.empty() && w.days == "0000000");
-  check(!parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55", w));       // missing s
+  check(parse_write_header("p=1;f=0;i=1;r=0;a=100;d=00;s=;t=0", w) && w.starts.empty() && w.days == "0000000");
+  check(!parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55;t=k", w));       // missing s
+  check(!parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55;s=360", w));     // missing tag
+  check(!parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55;s=360;t=kk", w));
   check(!parse_write_header("p=0;f=0;i=3;r=1;a=100;d=55;s=1440", w));  // start out of range
   check(!parse_write_header("p=x;f=0;i=3;r=1;a=100;d=55;s=", w));
   Command c = parse_command("zone 3 on");
@@ -229,6 +259,12 @@ inline int self_test(int &total) {
   check(parts_fresh(40000, true, 20000, true, 39000));
   check(!parts_fresh(60001, true, 30000, true, 59000));
   check(!parts_fresh(40000, false, 0, true, 39000));
+  char t1 = 0;
+  std::string hx;
+  check(split_tagged("k" + h1, t1, hx) && t1 == 'k' && hx == h1 && !split_tagged(h1, t1, hx));
+  check(parts_match('k', 'k', 'k') && !parts_match('k', 'k', 'j') && !parts_match('k', 'j', 'k'));
+  const std::string q = "13:120;1:120;2:120;3:120;4:120;5:120;6:120;7:120;8:120;9:120;10:120;11:120;12:120";
+  check(cut_list(q, 64) == "13:120;1:120;2:120;3:120;4:120;5:120;6:120;7:120;8:120;9:120" && cut_list("1:60", 64) == "1:60");
   return failed;
 }
 

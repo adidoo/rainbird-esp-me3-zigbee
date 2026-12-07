@@ -18,6 +18,7 @@ static const uint16_t CLUSTER = 0xFC00;
 static const uint8_t STR_MAX = codec::MAX_TEXT;
 static const uint32_t SEND_INTERVAL_MS = 50;  // one attribute report every 50 ms
 static const uint32_t POLL_INTERVAL_MS = 1000;
+static const uint32_t REFRESH_INTERVAL_MS = 10 * 60 * 1000;  // everything is reported again: lost reports, Z2M restart
 
 // Access to two protected members of ZigbeeComponent (device descriptor and attribute callbacks), through the
 // explicit instantiation of a member pointer (standard C++, no change to ESPHome).
@@ -96,6 +97,7 @@ void RainbirdZigbee::setup() {
   this->publish_u8(A_MANUAL_DURATION, this->settings_.manual_duration);
   this->publish_u8(A_TEST_DURATION, this->settings_.test_duration);
   this->publish_bool(A_QUEUE_MODE, this->settings_.queue_mode);
+  this->publish_bool(A_LISTEN_ONLY, false);
   char version[STR_MAX + 1];
   time_t built = App.get_build_time();
   char date[24];
@@ -104,10 +106,7 @@ void RainbirdZigbee::setup() {
   this->publish_str(A_ESPHOME_VERSION, version);
 
   // After a (re)join, send everything again
-  this->zb_->add_on_join_callback([this](bool) {
-    for (auto &kv : this->attrs_)
-      kv.second.dirty = true;
-  });
+  this->zb_->add_on_join_callback([this](bool) { this->mark_all_dirty_(); });
 }
 
 void RainbirdZigbee::add_attr_(uint16_t id, uint8_t type, bool writable) {
@@ -140,12 +139,19 @@ void RainbirdZigbee::add_attr_(uint16_t id, uint8_t type, bool writable) {
   }
 }
 
+void RainbirdZigbee::mark_all_dirty_() {
+  for (auto &kv : this->attrs_)
+    if (kv.second.known)
+      kv.second.dirty = true;
+}
+
 void RainbirdZigbee::publish_num_(uint16_t id, uint32_t v) {
   auto it = this->attrs_.find(id);
   if (it == this->attrs_.end())
     return;
-  if (it->second.num != v) {
+  if (it->second.num != v || !it->second.known) {
     it->second.num = v;
+    it->second.known = true;
     it->second.dirty = true;
   }
   if (id == A_LINK)
@@ -157,8 +163,9 @@ void RainbirdZigbee::publish_str(uint16_t id, const std::string &v) {
   if (it == this->attrs_.end())
     return;
   std::string s = v.substr(0, STR_MAX);
-  if (it->second.text != s) {
+  if (it->second.text != s || !it->second.known) {
     it->second.text = s;
+    it->second.known = true;
     it->second.dirty = true;
   }
 }
@@ -193,11 +200,12 @@ void RainbirdZigbee::send_(uint16_t id, Attr &a) {
   cmd.payload.attr_id = id;
   ezb_err_t r = ezb_zcl_report_attr_cmd_req(&cmd);
   esp_zigbee_lock_release();
-  a.dirty = false;
-  if (st != EZB_ZCL_STATUS_SUCCESS || r != EZB_ERR_NONE)
-    ESP_LOGW(TAG, "Attribute 0x%04X: set %d, report %d", id, (int) st, (int) r);
-  else
+  if (st != EZB_ZCL_STATUS_SUCCESS || r != EZB_ERR_NONE) {
+    ESP_LOGW(TAG, "Attribute 0x%04X: set %d, report %d", id, (int) st, (int) r);  // stays dirty: sent again
+  } else {
+    a.dirty = false;
     ESP_LOGV(TAG, "Attribute 0x%04X reported", id);
+  }
 }
 
 void RainbirdZigbee::loop() {
@@ -212,8 +220,18 @@ void RainbirdZigbee::loop() {
   }
   if (!this->zb_->is_started() || !this->zb_->is_joined() || now - this->last_send_ < SEND_INTERVAL_MS)
     return;
-  for (auto &kv : this->attrs_) {
-    if (kv.second.dirty) {
+  if (now - this->last_refresh_ >= REFRESH_INTERVAL_MS) {
+    this->last_refresh_ = now;
+    this->mark_all_dirty_();
+  }
+  // round robin from the last attribute sent, so a failing attribute does not block the others
+  auto start = this->attrs_.upper_bound(this->last_sent_id_);
+  for (size_t n = 0; n < this->attrs_.size(); n++, start++) {
+    if (start == this->attrs_.end())
+      start = this->attrs_.begin();
+    auto &kv = *start;
+    if (kv.second.dirty && kv.second.known) {
+      this->last_sent_id_ = kv.first;
       this->last_send_ = now;
       this->send_(kv.first, kv.second);
       return;
@@ -235,7 +253,7 @@ void RainbirdZigbee::poll_component_() {
   this->publish_bool(A_CONFIG_LOADED, loaded);
   this->publish_bool(A_IRRIGATING, this->rb_->irrigating());
   this->publish_u32(A_REMAINING_TIME, (uint32_t) std::max(0, this->rb_->remaining_seconds()));
-  this->publish_str(A_QUEUE, this->rb_->queue_text());
+  this->publish_str(A_QUEUE, codec::cut_list(this->rb_->queue_text(), STR_MAX));
   uint32_t mask = 0;
   for (int z = 1; z <= 32; z++)
     if (this->rb_->zone_active(z))
@@ -279,7 +297,8 @@ void RainbirdZigbee::on_write_(uint16_t id, const ezb_zcl_attribute_t &attribute
       force(id);
       break;
     case A_RAIN_SENSOR_ENABLED:
-      this->rb_->set_rain_sensor_enabled(v[0] != 0);
+      if (this->rb_->set_rain_sensor_enabled(v[0] != 0))
+        this->publish_bool(id, this->rb_->rain_sensor_enabled());
       force(id);
       break;
     case A_LISTEN_ONLY:
@@ -301,7 +320,8 @@ void RainbirdZigbee::on_write_(uint16_t id, const ezb_zcl_attribute_t &attribute
       force(id);
       break;
     case A_RAIN_DELAY_SETTING:
-      this->rb_->set_rain_delay(std::min<uint8_t>(14, v[0]));
+      if (this->rb_->set_rain_delay(std::min<uint8_t>(14, v[0])))
+        this->publish_u8(id, this->rb_->rain_delay_days());
       force(id);
       break;
     case A_COMMAND:
@@ -310,8 +330,7 @@ void RainbirdZigbee::on_write_(uint16_t id, const ezb_zcl_attribute_t &attribute
     case A_WRITE_HEX1:
     case A_WRITE_HEX2: {
       int k = id - A_WRITE_HEX1;
-      this->write_hex_[k] = text;
-      this->write_got_[k] = true;
+      this->write_got_[k] = codec::split_tagged(text, this->write_tag_[k], this->write_hex_[k]);
       this->write_ms_[k] = millis();
       break;
     }
@@ -372,16 +391,20 @@ void RainbirdZigbee::run_command_(const std::string &text) {
 void RainbirdZigbee::write_program_(const std::string &header) {
   const bool fresh =
       codec::parts_fresh(millis(), this->write_got_[0], this->write_ms_[0], this->write_got_[1], this->write_ms_[1]);
-  this->write_got_[0] = this->write_got_[1] = false;
   codec::WriteHeader h;
   uint32_t dur[codec::MAX_ZONES] = {0};
-  if (!fresh) {
-    ESP_LOGW(TAG, "Program write refused: durations missing or older than 30 s");
+  if (!codec::parse_write_header(header, h)) {
+    ESP_LOGW(TAG, "Program write refused: malformed « %s »", header.c_str());
     return;
   }
-  if (!codec::parse_write_header(header, h) || !codec::hex_durations(this->write_hex_[0], 1, dur) ||
-      !codec::hex_durations(this->write_hex_[1], 12, dur)) {
-    ESP_LOGW(TAG, "Program write refused: malformed « %s »", header.c_str());
+  if (!fresh || !codec::parts_match(h.tag, this->write_tag_[0], this->write_tag_[1])) {
+    // parts of another write may still be completed by their own header: keep them
+    ESP_LOGW(TAG, "Program write refused: durations of this write (tag %c) missing or older than 30 s", h.tag);
+    return;
+  }
+  this->write_got_[0] = this->write_got_[1] = false;
+  if (!codec::hex_durations(this->write_hex_[0], 1, dur) || !codec::hex_durations(this->write_hex_[1], 12, dur)) {
+    ESP_LOGW(TAG, "Program write refused: malformed durations");
     return;
   }
   ESP_LOGI(TAG, "Program %c write", 'A' + h.program);

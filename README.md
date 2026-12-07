@@ -112,7 +112,7 @@ The Lovelace card of the WiFi project writes programs this way with the option
 One manufacturer cluster `0xFC00` on endpoint 1; Zigbee frames are not fragmented, so every string attribute is at
 most 64 characters. Each program is split in three attributes (header, durations of zones 1-11 and 12-22 as 4 hex
 digits per zone, in seconds); a program write is three writes, the header last, accepted only if both duration parts
-arrived within the last 30 s.
+arrived within the last 30 s with the same tag as the header. Every attribute is reported again every 10 minutes.
 
 | Id | Attribute | Type |
 |---|---|---|
@@ -124,7 +124,7 @@ arrived within the last 30 s.
 | 0x0040-0x0043 | commands allowed, queue mode, rain sensor enabled, listen only | bool, read/write |
 | 0x0044-0x0046 | manual duration (1-120 min), test duration (1-10 min), rain delay setting (0-14 d) | u8, read/write |
 | 0x0080 | command: `zone N on`, `zone N off`, `stop`, `next`, `test`, `program P`, `time YYYY-MM-DD HH:MM:SS`, `reload`, `restart` | string, write |
-| 0x0081, 0x0082, 0x0083 | program write: durations 1-11, 12-22, then header `p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110` (d = days bit mask, bit 0 = Sunday; s = minutes) | string, write |
+| 0x0081, 0x0082, 0x0083 | program write: tag + durations 1-11, tag + durations 12-22, then header `p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110;t=<tag>` (d = days bit mask, bit 0 = Sunday; s = minutes; one tag character per write, the module commits only parts carrying the header's tag) | string, write |
 
 ## Going back to WiFi
 

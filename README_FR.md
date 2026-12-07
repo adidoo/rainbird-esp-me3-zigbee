@@ -114,7 +114,8 @@ La carte Lovelace du projet WiFi écrit les programmes ainsi avec l'option
 Un cluster fabricant `0xFC00` sur l'endpoint 1 ; les trames Zigbee ne sont pas fragmentées, donc chaque attribut
 chaîne fait au plus 64 caractères. Chaque programme est découpé en trois attributs (en-tête, durées des zones 1-11 et
 12-22 en 4 chiffres hexadécimaux par zone, en secondes) ; une écriture de programme = trois écritures, l'en-tête en
-dernier, acceptée seulement si les deux morceaux de durées sont arrivés depuis moins de 30 s.
+dernier, acceptée seulement si les deux morceaux de durées sont arrivés depuis moins de 30 s avec le même jeton que
+l'en-tête. Tous les attributs sont renvoyés toutes les 10 minutes.
 
 | Id | Attribut | Type |
 |---|---|---|
@@ -126,7 +127,7 @@ dernier, acceptée seulement si les deux morceaux de durées sont arrivés depui
 | 0x0040-0x0043 | commandes autorisées, file d'attente, sonde de pluie active, écoute seule | bool, lecture/écriture |
 | 0x0044-0x0046 | durée manuelle (1-120 min), durée du test (1-10 min), report d'arrosage (0-14 j) | u8, lecture/écriture |
 | 0x0080 | commande : `zone N on`, `zone N off`, `stop`, `next`, `test`, `program P`, `time AAAA-MM-JJ HH:MM:SS`, `reload`, `restart` | chaîne, écriture |
-| 0x0081, 0x0082, 0x0083 | écriture de programme : durées 1-11, 12-22, puis en-tête `p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110` (d = masque des jours, bit 0 = dimanche ; s = minutes) | chaîne, écriture |
+| 0x0081, 0x0082, 0x0083 | écriture de programme : jeton + durées 1-11, jeton + durées 12-22, puis en-tête `p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110;t=<jeton>` (d = masque des jours, bit 0 = dimanche ; s = minutes ; un caractère de jeton par écriture, le module n'accepte que les morceaux qui portent le jeton de l'en-tête) | chaîne, écriture |
 
 ## Retour au WiFi
 

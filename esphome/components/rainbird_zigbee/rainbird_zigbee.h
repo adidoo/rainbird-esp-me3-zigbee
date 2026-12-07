@@ -72,6 +72,7 @@ class RainbirdZigbee : public Component {
     uint32_t num{0};
     std::string text;
     bool dirty{true};
+    bool known{false};  // never reported before a first value (Home Assistant shows « unknown », as in WiFi)
   };
   struct Settings {
     uint8_t manual_duration;
@@ -81,6 +82,7 @@ class RainbirdZigbee : public Component {
 
   void add_attr_(uint16_t id, uint8_t type, bool writable);
   void publish_num_(uint16_t id, uint32_t v);
+  void mark_all_dirty_();
   void send_(uint16_t id, Attr &a);
   void on_write_(uint16_t id, const ezb_zcl_attribute_t &attribute);
   void run_command_(const std::string &text);
@@ -100,9 +102,12 @@ class RainbirdZigbee : public Component {
   bool listen_only_{false};
   std::string write_hex_[2];
   bool write_got_[2]{false, false};
+  char write_tag_[2]{0, 0};
   uint32_t write_ms_[2]{0, 0};
   uint32_t last_send_{0};
+  uint16_t last_sent_id_{0xFFFF};
   uint32_t last_poll_{0};
+  uint32_t last_refresh_{0};
   uint32_t last_led_{0};
   uint32_t flash_until_{0};
   int self_test_failed_{-1};

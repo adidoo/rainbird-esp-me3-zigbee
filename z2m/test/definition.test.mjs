@@ -59,16 +59,40 @@ test("settings are written to their attribute", async () => {
   assert.deepEqual((await set("commandes_autorisees", "OFF")).result, { state: { commandes_autorisees: "OFF" } });
 });
 
-test("write_program / programme_ecrire → 3 writes in order", async () => {
+test("write_program / programme_ecrire → 3 writes in order, tied by one tag", async () => {
   const { writes } = await set("programme_ecrire", { programme: 0, frequence: 0, intervalle: 3, restants: 1,
     jours: "1010101", departs: "06:00,18:30", durees: "3:1560,12:60", ajustement: 100 });
   assert.deepEqual(writes.map((w) => Object.keys(w[1])[0]), ["write_hex1", "write_hex2", "write_header"]);
-  assert.equal(writes[0][1].write_hex1, durationsToHex({ 3: 1560 }, 1));
-  assert.equal(writes[1][1].write_hex2, durationsToHex({ 12: 60 }, 12));
-  assert.equal(writes[2][1].write_header, "p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110");
+  const tag = writes[0][1].write_hex1[0];
+  assert.match(tag, /^[0-9a-z]$/);
+  assert.equal(writes[0][1].write_hex1, tag + durationsToHex({ 3: 1560 }, 1));
+  assert.equal(writes[1][1].write_hex2, tag + durationsToHex({ 12: 60 }, 12));
+  assert.equal(writes[2][1].write_header, `p=0;f=0;i=3;r=1;a=100;d=55;s=360,1110;t=${tag}`);
   const en = await set("write_program", { program: 0, frequency: 0, interval: 3, remaining: 1, days: "1010101",
     starts: "06:00,18:30", durations: "3:1560,12:60", adjustment: 100 });
-  assert.deepEqual(en.writes, writes);
+  const strip = (w) => w.map(([c, p]) => [c, Object.fromEntries(Object.entries(p).map(([k, v]) =>
+    [k, k === "write_header" ? v.slice(0, -4) : v.slice(1)]))]);
+  assert.deepEqual(strip(en.writes), strip(writes));
+  assert.notEqual(en.writes[0][1].write_hex1[0], tag, "a new tag for each program write");
+});
+
+test("write_program: longest write ≤ 64 characters per attribute", async () => {
+  const { writes } = await set("write_program", { program: 3, frequency: 4, interval: 30, remaining: 30,
+    days: "1111111", starts: "23:59,23:58,23:57,23:56,23:55,23:54", durations: "22:21600", adjustment: 300 });
+  for (const [, p] of writes) for (const v of Object.values(p)) assert.ok(v.length <= 64, `${v} (${v.length})`);
+});
+
+test("two program writes sent at once are not interleaved", async () => {
+  const writes = [];
+  const ep = { deviceIeeeAddress: "0x1", write: async (c, p) => { await new Promise((r) => setTimeout(r, 5)); writes.push(p); } };
+  const conv = prepared.toZigbee.find((c) => c.key.includes("write_program"));
+  const v = (program) => ({ program, frequency: 0, interval: 3, remaining: 1, days: "1010101", starts: "06:00",
+    durations: `${program + 1}:60`, adjustment: 100 });
+  await Promise.all([conv.convertSet(ep, "write_program", v(0), meta()), conv.convertSet(ep, "write_program", v(1), meta())]);
+  assert.deepEqual(writes.map((w) => Object.keys(w)[0]),
+    ["write_hex1", "write_hex2", "write_header", "write_hex1", "write_hex2", "write_header"]);
+  assert.match(writes[2].write_header, /^p=0;/);
+  assert.match(writes[5].write_header, /^p=1;/);
 });
 
 test("write_program rejects an out-of-range zone without writing anything", async () => {
