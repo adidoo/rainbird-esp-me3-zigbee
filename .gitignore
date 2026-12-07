@@ -1,0 +1,6 @@
+spike/
+.superpowers/
+node_modules/
+.esphome/
+secrets.yaml
+*.log
