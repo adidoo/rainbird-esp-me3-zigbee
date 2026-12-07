@@ -227,7 +227,8 @@ void RainbirdZigbee::poll_component_() {
   const uint32_t now = millis();
   uptime_ms += now - last_ms;  // survives the 49-day wrap of millis()
   last_ms = now;
-  this->publish_u32(A_UPTIME, (uint32_t) (uptime_ms / 1000));
+  if (uptime_ms / 60000 != this->attrs_[A_UPTIME].num / 60)  // like the uptime sensor: once a minute
+    this->publish_u32(A_UPTIME, (uint32_t) (uptime_ms / 1000));
   if (this->rb_ == nullptr)
     return;
   const bool loaded = this->rb_->config_loaded();
