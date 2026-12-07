@@ -57,6 +57,21 @@ external_components:
    WiFi (par défaut `en`). Changer l'option remplace les entités dans Home Assistant.
 4. Renommer l'appareil. Avec `language: fr` et le nom de l'ancien appareil ESPHome (par ex. `jardin_rain_bird_esp_me3`),
    les identifiants d'entités Home Assistant sont les mêmes qu'avec le module WiFi (supprimer d'abord l'appareil ESPHome).
+5. Facultatif : rendre ses statistiques au capteur de durée de fonctionnement. Zigbee2MQTT n'envoie à Home Assistant une
+   classe d'appareil et une classe d'état que pour les noms de valeurs qu'il connaît, et la durée de fonctionnement n'en
+   fait pas partie. Sans elles, après le passage depuis le module WiFi, Home Assistant affiche une réparation « classe
+   d'état supprimée » et arrête les statistiques long terme du capteur. Ajouter à l'appareil dans le
+   `configuration.yaml` de Zigbee2MQTT (clé `uptime` avec `language: en`) :
+
+   ```yaml
+   homeassistant:
+     duree_de_fonctionnement:
+       device_class: duration
+       state_class: total_increasing
+   ```
+
+   ou l'envoyer sans toucher au fichier, sur `zigbee2mqtt/bridge/request/device/options` :
+   `{"id": "<appareil>", "options": {"homeassistant": {"duree_de_fonctionnement": {"device_class": "duration", "state_class": "total_increasing"}}}}`
 
 ### LED d'état
 

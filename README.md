@@ -56,6 +56,20 @@ There is **no OTA update over Zigbee**: updates are flashed over USB. At boot th
    `en`). Changing the option replaces the entities in Home Assistant.
 4. Rename the device. With `language: fr` and the name of the former ESPHome device (e.g. `jardin_rain_bird_esp_me3`),
    the Home Assistant entity ids are the same as with the WiFi module (the ESPHome device must be deleted first).
+5. Optional: give the uptime sensor its statistics back. Zigbee2MQTT only sends a device class and a state class to
+   Home Assistant for property names it knows, and the uptime is not one of them. Without them, after switching from
+   the WiFi module, Home Assistant shows a repair "state class removed" and stops the long-term statistics of the
+   sensor. Add to the device in Zigbee2MQTT's `configuration.yaml` (key `uptime` with `language: en`):
+
+   ```yaml
+   homeassistant:
+     duree_de_fonctionnement:
+       device_class: duration
+       state_class: total_increasing
+   ```
+
+   or send it without editing the file, to `zigbee2mqtt/bridge/request/device/options`:
+   `{"id": "<device>", "options": {"homeassistant": {"duree_de_fonctionnement": {"device_class": "duration", "state_class": "total_increasing"}}}}`
 
 ### Status LED
 
